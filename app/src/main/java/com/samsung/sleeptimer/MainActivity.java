@@ -16,7 +16,7 @@ public class MainActivity extends Activity {
     static final OkHttpClient CLIENT = new OkHttpClient();
 
     EditText ipInput;
-    TextView status;
+    TextView status, countdown;
     Handler handler = new Handler(Looper.getMainLooper());
 
     @Override
@@ -28,29 +28,33 @@ public class MainActivity extends Activity {
         layout.setPadding(32, 36, 32, 24);
 
         TextView title = new TextView(this);
-        title.setText("Samsung TV miega taimeris V2");
+        title.setText("Samsung TV miega taimeris V3");
         title.setTextSize(22);
         layout.addView(title);
 
         ipInput = new EditText(this);
         ipInput.setSingleLine(true);
         ipInput.setHint("TV IP adrese, piem. 192.168.1.100");
-        ipInput.setInputType(3);
+        ipInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         ipInput.setText(getPrefs().getString("ip", ""));
         layout.addView(ipInput);
 
+        status = new TextView(this);
+        status.setText("TV savienojums nav pārbaudīts");
+        layout.addView(status);
         addButton(layout, "Pārbaudīt savienojumu",
             () -> sendCommand(false));
 
         addButton(layout, "Izslēgt TV tagad",
             () -> sendCommand(true));
 
-        status = new TextView(this);
-        status.setTextSize(19);
-        status.setPadding(0, 30, 0, 20);
-        layout.addView(status);
+        countdown = new TextView(this);
+        countdown.setText("Taimeris nav palaists");
+        countdown.setTextSize(19);
+        countdown.setPadding(0, 30, 0, 20);
+        layout.addView(countdown);
 
-        int[] minutes = {15, 30, 60, 90};
+        int[] minutes = {1, 15, 30, 60, 90};
 
         for (int min : minutes) {
             addButton(layout, min + " minūtes",
@@ -92,15 +96,17 @@ public class MainActivity extends Activity {
     }
 
     void updateTime() {
+        String last = getPrefs().getString("last_result", "");
+        if (!last.isEmpty()) { status.setText(last); getPrefs().edit().remove("last_result").apply(); }
         long end = getPrefs().getLong("end", 0);
-        if (end == 0) return;
+        if (end == 0) { countdown.setText("Taimeris nav aktīvs"); return; }
 
         long remaining = Math.max(0,
             end - System.currentTimeMillis());
 
         long seconds = remaining / 1000;
 
-        status.setText(String.format(Locale.getDefault(),
+        countdown.setText(String.format(Locale.getDefault(),
             "Atlikušais laiks: %02d:%02d:%02d",
             seconds / 3600,
             (seconds / 60) % 60,
@@ -202,9 +208,8 @@ public class MainActivity extends Activity {
                                 + "\"Option\":\"false\","
                                 + "\"TypeOfRemote\":\"SendRemoteKey\"}}";
 
-                            ws.send(json);
-                            result.message(
-                                "Izslēgšanas komanda nosūtīta");
+                            boolean queued = ws.send(json);
+                            result.message(queued ? "Izslēgšanas komanda nosūtīta (TV izslēgšana nav apstiprināta)" : "Komandu neizdevās nosūtīt");
                         } else {
                             result.message(
                                 "TV savienojums apstiprināts");
@@ -311,7 +316,7 @@ public class MainActivity extends Activity {
                             .getString("ip", "");
 
                         TvRemote.connect(ip, true,
-                            message -> {});
+                            message -> getSharedPreferences(PREF, MODE_PRIVATE).edit().putString("last_result", message).apply());
 
                         stopForeground(true);
                         stopSelf();
